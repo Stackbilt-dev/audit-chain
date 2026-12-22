@@ -153,13 +153,15 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
+Throws if the chain can't be read in full, for example if an R2 read fails or a listed record is gone. That is not a verdict on the chain: retry, and investigate if it keeps throwing.
+
 ### `getRecord(bindings, namespace, recordId)`
 
 Retrieve a single record from R2 by namespace and record ID. Returns `AuditRecord | null`.
 
 ### `getRecords(bindings, namespace)`
 
-Retrieve all records for a namespace from R2, sorted by timestamp ascending. Returns `AuditRecord[]`.
+Retrieve all records for a namespace from R2, sorted by timestamp ascending. Returns `AuditRecord[]`. Throws rather than return a partial list.
 
 ### `queryIndex(db, opts)`
 

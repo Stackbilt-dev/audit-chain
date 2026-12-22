@@ -6,7 +6,9 @@ All notable changes to `@stackbilt/audit-chain` will be documented here.
 
 ### Fixed
 - `getRecords` and `verifyChain` read every page of a namespace. Past 1000 records they saw only the first page, so `verifyChain` reported a break in an intact chain (#4)
-- `getRecords` and `verifyChain` throw if R2 reports more records but returns no cursor, instead of using a partial read
+- `getRecords` and `verifyChain` throw if R2 reports more records but returns no cursor, instead of using a partial read (#8)
+- `getRecords` and `verifyChain` throw if a listed record can't be read. It used to be skipped, so a chain missing its last record could verify as valid
+- `getRecords` and `verifyChain` throw if R2 returns the same cursor twice, instead of looping forever
 
 ## [0.1.3] — 2026-08-23
 

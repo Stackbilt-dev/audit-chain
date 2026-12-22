@@ -837,6 +837,48 @@ describe('R2 list pagination', () => {
     await expect(verifyChain(bindings, 'paged')).rejects.toThrow('returned no cursor');
   });
 
+  it('throws on a later page before fetching its records', async () => {
+    const bindings = createBindings(3);
+    await appendRecords(bindings, 'paged', 7);
+    const { list, get } = bindings._r2;
+    let gets = 0;
+    bindings._r2.get = async (key) => {
+      gets++;
+      return get(key);
+    };
+    bindings._r2.list = async (options) => {
+      const page = await list(options);
+      return options.cursor ? { ...page, cursor: undefined } : page;
+    };
+
+    await expect(getRecords(bindings, 'paged')).rejects.toThrow('returned no cursor');
+    expect(gets).toBe(3);
+  });
+
+  it('throws when the same cursor comes back twice', async () => {
+    const bindings = createBindings(3);
+    await appendRecords(bindings, 'paged', 7);
+    const { list } = bindings._r2;
+    let lists = 0;
+    bindings._r2.list = async (options) => {
+      if (++lists > 5) throw new Error('still looping');
+      return { ...(await list(options)), truncated: true, cursor: '3' };
+    };
+
+    await expect(getRecords(bindings, 'paged')).rejects.toThrow('same cursor twice');
+  });
+
+  it('throws when a listed record cannot be read', async () => {
+    const bindings = createBindings();
+    const chainHead = await appendRecords(bindings, 'gone', 3);
+    const last = (await getRecords(bindings, 'gone')).find((record) => record.hash === chainHead)!;
+    const { get } = bindings._r2;
+    bindings._r2.get = async (key) => (key.includes(last.record_id) ? null : get(key));
+
+    await expect(getRecords(bindings, 'gone')).rejects.toThrow('could not be read');
+    await expect(verifyChain(bindings, 'gone')).rejects.toThrow('could not be read');
+  });
+
   it('does not truncate a chain at the R2 1000-key list cap', async () => {
     // Regression: a single unpaginated list() returned only the first 1000
     // keys, so the 1001st record vanished and verification ran against a
