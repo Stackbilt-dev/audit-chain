@@ -827,6 +827,16 @@ describe('R2 list pagination', () => {
     expect(result.record_count).toBe(7);
   });
 
+  it.each([undefined, ''])('throws when a truncated page has cursor %j', async (cursor) => {
+    const bindings = createBindings(3);
+    await appendRecords(bindings, 'paged', 7);
+    const list = bindings._r2.list;
+    bindings._r2.list = async (options) => ({ ...(await list(options)), cursor });
+
+    await expect(getRecords(bindings, 'paged')).rejects.toThrow('returned no cursor');
+    await expect(verifyChain(bindings, 'paged')).rejects.toThrow('returned no cursor');
+  });
+
   it('does not truncate a chain at the R2 1000-key list cap', async () => {
     // Regression: a single unpaginated list() returned only the first 1000
     // keys, so the 1001st record vanished and verification ran against a
