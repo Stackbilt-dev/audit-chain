@@ -971,12 +971,12 @@ describe('R2 list pagination', () => {
     expect(text).toContain(from);
     bindings._r2._store.set(key, text.replace(from, to));
 
-    const message = `"${key}" is not a valid audit record: its text was altered`;
+    const message = `"${key}" is not a valid audit record: its text isn't in the form writeRecord stores`;
     await expect(getRecord(bindings, 'altered', record.record_id)).rejects.toThrow(message);
     await expect(verifyChain(bindings, 'altered', { expectedChainHead: newChainHead })).rejects.toThrow(message);
   });
 
-  it('accepts its own records whatever the payload holds', async () => {
+  it('accepts its own records with unusual payload values', async () => {
     const bindings = createBindings();
     const unusual = {
       10: 'a', 9: 'b', z: 1, a: 2, '': 'empty key', ['__proto__']: 'own key',

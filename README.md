@@ -1,6 +1,6 @@
 # audit-chain
 
-Tamper-evident audit trail for Cloudflare Workers in under 200 lines of core logic.
+Tamper-evident audit trail for Cloudflare Workers.
 
 SHA-256 hash chaining with R2 durable storage and D1 indexing. Zero production dependencies -- uses only the Web Crypto API and Cloudflare bindings.
 
@@ -134,7 +134,7 @@ Write a new audit record to R2 and index it in D1.
 
 Returns `{ record: AuditRecord, newChainHead: string }`.
 
-Throws if R2 or D1 writes fail. **If audit write fails, the audited action must not proceed.**
+Throws if the namespace contains an unpaired surrogate, such as half an emoji, or if R2 or D1 writes fail. **If audit write fails, the audited action must not proceed.**
 
 ### `verifyChain(bindings, namespace)`
 
@@ -155,7 +155,9 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
-Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. That includes a record with a field `writeRecord` doesn't store, one stored under another record's key, and one whose JSON was reformatted. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
+Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. That includes a record with a field `writeRecord` doesn't store, one stored under another record's key, and one whose JSON was reformatted, for example with added whitespace. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
+
+This checks the records themselves. It doesn't check the D1 index, or the custom metadata that `writeRecord` sets on each R2 object.
 
 ### `getRecord(bindings, namespace, recordId)`
 

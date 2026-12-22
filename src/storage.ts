@@ -69,7 +69,7 @@ const RECORD_FIELDS = new Set([
 /**
  * Parse a stored record, naming its key on failure: it may have been tampered with.
  *
- * Rejects what the hash can't show: text that isn't what `writeRecord` stores,
+ * Rejects what the hash can't show: text that doesn't survive a JSON round trip,
  * fields the hash doesn't cover, and a record stored under a key other than its own.
  */
 function parseRecord(key: string, text: string): AuditRecord {
@@ -87,7 +87,7 @@ function parseRecord(key: string, text: string): AuditRecord {
   // The hash is checked on parsed values, and different text can parse to the same
   // ones: 1e999 becomes Infinity, which is hashed as null.
   if (JSON.stringify(value) !== text) {
-    throw new Error(`R2 object "${key}" is not a valid audit record: its text was altered`);
+    throw new Error(`R2 object "${key}" is not a valid audit record: its text isn't in the form writeRecord stores`);
   }
 
   const record = value as AuditRecord;
