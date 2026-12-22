@@ -933,6 +933,59 @@ describe('R2 list pagination', () => {
     await expect(getRecord(bindings, 'corrupt', recordId)).rejects.toThrow(message);
   });
 
+  it.each([
+    ['approved_by', 'mallory'],
+    ['__proto__', { admin: true }],
+    ['metadata', null],
+    ['metadata', false],
+  ])('rejects a record with an added %s field (%j)', async (field, value) => {
+    const bindings = createBindings();
+    const chainHead = await appendRecords(bindings, 'forged', 2);
+    const [{ record_id }] = await getRecords(bindings, 'forged');
+    const key = `audit/forged/${record_id}.json`;
+    const added = `,${JSON.stringify(field)}:${JSON.stringify(value)}}`;
+    bindings._r2._store.set(key, bindings._r2._store.get(key)!.replace(/}$/, added));
+
+    const message = `"${key}" is not a valid audit record: unexpected field "${field}"`;
+    await expect(getRecord(bindings, 'forged', record_id)).rejects.toThrow(message);
+    await expect(getRecords(bindings, 'forged')).rejects.toThrow(message);
+    await expect(verifyChain(bindings, 'forged', { expectedChainHead: chainHead })).rejects.toThrow(message);
+  });
+
+  it.each(['audit/other/ID.json', 'audit/moved/renamed.json'])('rejects a record moved to %s', async (target) => {
+    const bindings = createBindings();
+    const chainHead = await appendRecords(bindings, 'moved', 1);
+    const [ownKey] = bindings._r2._store.keys();
+    const key = target.replace('ID', ownKey.split('/')[2].replace('.json', ''));
+    bindings._r2._store.set(key, bindings._r2._store.get(ownKey)!);
+    bindings._r2._store.delete(ownKey);
+    const [, namespace, file] = key.split('/');
+
+    const message = `"${key}" is not a valid audit record: it belongs at "${ownKey}"`;
+    await expect(getRecord(bindings, namespace, file.replace('.json', ''))).rejects.toThrow(message);
+    await expect(getRecords(bindings, namespace)).rejects.toThrow(message);
+    await expect(verifyChain(bindings, namespace, { expectedChainHead: chainHead })).rejects.toThrow(message);
+  });
+
+  it('accepts records with metadata and accented namespaces', async () => {
+    const bindings = createBindings();
+    const { record, newChainHead } = await writeRecord(bindings, {
+      namespace: 'café'.normalize('NFC'),
+      chainHead: GENESIS_HASH,
+      event_type: 'e',
+      actor: 'a',
+      payload: {},
+      metadata: { ip: '203.0.113.1' },
+    });
+    // R2 finds the same object through either encoding.
+    const { get } = bindings._r2;
+    bindings._r2.get = (key) => get(key.normalize('NFC'));
+
+    expect(await getRecord(bindings, 'café'.normalize('NFD'), record.record_id)).toEqual(record);
+    const result = await verifyChain(bindings, 'café'.normalize('NFC'), { expectedChainHead: newChainHead });
+    expect(result.valid).toBe(true);
+  });
+
   it('needs the saved head to catch a replaced last record', async () => {
     const bindings = createBindings();
     const secondHead = await appendRecords(bindings, 'swap', 2);
