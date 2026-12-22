@@ -44,6 +44,9 @@ export async function readFromR2(
   namespace: string,
   recordId: string
 ): Promise<AuditRecord | null> {
+  // Such an ID would reach into a nested namespace: "a" + "b/id" is "a/b" + "id".
+  if (recordId.includes('/')) return null;
+
   const key = r2Key(namespace, recordId);
   const obj = await bucket.get(key);
   if (!obj) return null;
@@ -105,6 +108,9 @@ export async function listByNamespace(
     }
 
     for (const object of listed.objects) {
+      // The prefix for "a" also matches keys in namespace "a/b".
+      if (object.key.includes('/', prefix.length)) continue;
+
       const obj = await bucket.get(object.key);
       if (!obj) {
         throw new Error(`R2 listed "${object.key}" but it could not be read`);

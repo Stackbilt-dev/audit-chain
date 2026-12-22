@@ -783,27 +783,50 @@ describe('round-trip integrity', () => {
 // R2 list pagination
 // ---------------------------------------------------------------------------
 
-describe('R2 list pagination', () => {
-  /** Append `count` records to a namespace, threading the chain head. */
-  async function appendRecords(
-    bindings: ReturnType<typeof createBindings>,
-    namespace: string,
-    count: number
-  ): Promise<string> {
-    let chainHead = GENESIS_HASH;
-    for (let i = 0; i < count; i++) {
-      const { newChainHead } = await writeRecord(bindings, {
-        namespace,
-        chainHead,
-        event_type: 'test.event',
-        actor: 'tester',
-        payload: { i },
-      });
-      chainHead = newChainHead;
-    }
-    return chainHead;
+/** Append `count` records to a namespace, threading the chain head. */
+async function appendRecords(
+  bindings: ReturnType<typeof createBindings>,
+  namespace: string,
+  count: number
+): Promise<string> {
+  let chainHead = GENESIS_HASH;
+  for (let i = 0; i < count; i++) {
+    const { newChainHead } = await writeRecord(bindings, {
+      namespace,
+      chainHead,
+      event_type: 'test.event',
+      actor: 'tester',
+      payload: { i },
+    });
+    chainHead = newChainHead;
   }
+  return chainHead;
+}
 
+describe('nested namespaces', () => {
+  it('keeps a namespace separate from those nested under it', async () => {
+    const bindings = createBindings(2); // small pages, so some hold only nested records
+    const head = await appendRecords(bindings, 'a', 3);
+    const nestedHead = await appendRecords(bindings, 'a/b', 5);
+
+    const records = await getRecords(bindings, 'a');
+    expect(records).toHaveLength(3);
+    expect(records.every((record) => record.namespace === 'a')).toBe(true);
+    expect(await verifyChain(bindings, 'a', { expectedChainHead: head })).toMatchObject({ valid: true, record_count: 3 });
+    expect(await verifyChain(bindings, 'a/b', { expectedChainHead: nestedHead })).toMatchObject({ valid: true, record_count: 5 });
+  });
+
+  it('does not read a nested record through its parent namespace', async () => {
+    const bindings = createBindings();
+    await appendRecords(bindings, 'a/b', 1);
+    const [record] = await getRecords(bindings, 'a/b');
+
+    expect(await getRecord(bindings, 'a', `b/${record.record_id}`)).toBeNull();
+    expect(await getRecord(bindings, 'a/b', record.record_id)).toEqual(record);
+  });
+});
+
+describe('R2 list pagination', () => {
   it('getRecords returns every record across multiple pages', async () => {
     const bindings = createBindings(3);
     await appendRecords(bindings, 'paged', 7);
