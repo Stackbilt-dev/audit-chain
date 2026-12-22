@@ -144,8 +144,10 @@ Optional third argument:
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `expectedChainHead` | `string` | Persisted terminal hash. Use this to detect tail truncation. |
-| `expectedRecordCount` | `number` | Persisted record count. Use this to detect missing or unexpected records. |
+| `expectedChainHead` | `string` | Hash saved when the last record was written. Detects last records that were deleted or replaced. |
+| `expectedRecordCount` | `number` | Count saved outside R2. A weaker check: detects missing records, but not a deleted last record that was replaced. |
+
+**Pass `expectedChainHead` on every call.** Without it, a chain that lost its last records verifies as valid, and so does an empty namespace. Use the saved value, never one read back from R2: that only compares the chain with itself.
 
 Returns `VerificationResult`:
 - `valid: boolean` -- whether the chain is intact
@@ -153,10 +155,7 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
-Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or a record isn't valid JSON. The chain is then unverified, not valid.
-
-- **Always pass `expectedChainHead` or `expectedRecordCount` when you retry.** If the last record was deleted, R2 no longer lists it, so a retry without them reports the shortened chain as valid.
-- **Investigate a missing or invalid record even if the retry succeeds.** The error names its R2 key, and it may be a sign of tampering.
+Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
 
 ### `getRecord(bindings, namespace, recordId)`
 
@@ -276,7 +275,9 @@ This library does not manage the chain head for you. You must persist the `newCh
 - **KV** -- works if writes are serialized
 - **D1 row** -- query the latest hash from the index as fallback
 
-If you lose the chain head, you can reconstruct it by reading the most recent record from R2 and using its hash. Pass the persisted head to `verifyChain()` as `expectedChainHead` when you need verification to detect a missing tail record.
+Pass the saved head to `verifyChain()` as `expectedChainHead`.
+
+If you lose the chain head, you can keep appending by using the hash of the most recent record in R2. A rebuilt head can't show whether later records were deleted before you rebuilt it, so note when you did.
 
 ## Design Principles
 

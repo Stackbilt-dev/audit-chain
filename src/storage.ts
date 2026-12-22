@@ -44,21 +44,25 @@ export async function readFromR2(
   namespace: string,
   recordId: string
 ): Promise<AuditRecord | null> {
-  const obj = await bucket.get(r2Key(namespace, recordId));
+  const key = r2Key(namespace, recordId);
+  const obj = await bucket.get(key);
   if (!obj) return null;
-  const text = await obj.text();
-  return JSON.parse(text) as AuditRecord;
+  return parseRecord(key, await obj.text());
 }
 
-/** Parse a stored record, naming its key on failure: it may have been tampered with. */
+/**
+ * Parse a stored record, naming its key on failure: it may have been tampered with.
+ * Checks only the fields that ordering and chain verification rely on.
+ */
 function parseRecord(key: string, text: string): AuditRecord {
-  let value: unknown;
+  let value: Partial<AuditRecord> | null;
   try {
     value = JSON.parse(text);
   } catch (cause) {
     throw new Error(`R2 object "${key}" is not a valid audit record`, { cause });
   }
-  if (typeof value !== 'object' || value === null) {
+  const required = [value?.record_id, value?.timestamp, value?.hash, value?.prev_hash];
+  if (!required.every((field) => typeof field === 'string')) {
     throw new Error(`R2 object "${key}" is not a valid audit record`);
   }
   return value as AuditRecord;
@@ -72,7 +76,7 @@ function parseRecord(key: string, text: string): AuditRecord {
  * silently drops each record past the first page, leaving `verifyChain()`
  * to run against a partial chain.
  *
- * @throws if a listed record is unreadable or not valid JSON, or if paging can't continue.
+ * @throws if a listed record is missing or not a valid audit record, or if paging can't continue.
  */
 export async function listByNamespace(
   bucket: R2Bucket,

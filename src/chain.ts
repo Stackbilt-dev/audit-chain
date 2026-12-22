@@ -128,9 +128,10 @@ export async function getRecords(
  * then verifies that the records form one connected, unbranched path
  * from GENESIS_HASH to the terminal chain head.
  *
- * @throws if any record can't be read. Investigate even if a retry succeeds:
- *   without `expectedChainHead` or `expectedRecordCount`, a retry can pass on a
- *   chain whose last record was deleted.
+ * Pass an `expectedChainHead` that was saved when the last record was written.
+ * Without it, a chain whose last records were deleted or replaced can be valid.
+ *
+ * @throws if any record can't be read. Investigate even if a retry succeeds.
  */
 export async function verifyChain(
   bindings: AuditBindings,

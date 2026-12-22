@@ -869,13 +869,32 @@ describe('R2 list pagination', () => {
     await expect(getRecords(bindings, 'paged')).rejects.toThrow('same cursor twice');
   });
 
-  it.each(['{"record_id":', 'null'])('names the record when its body is %s', async (body) => {
+  it.each(['{"record_id":', 'null', '5', '[]', '{}'])('names the record when its body is %s', async (body) => {
     const bindings = createBindings();
     await appendRecords(bindings, 'corrupt', 3);
     const key = [...bindings._r2._store.keys()][1];
+    const recordId = key.split('/')[2].replace('.json', '');
     bindings._r2._store.set(key, body);
 
-    await expect(verifyChain(bindings, 'corrupt')).rejects.toThrow(`"${key}" is not a valid audit record`);
+    const message = `"${key}" is not a valid audit record`;
+    await expect(verifyChain(bindings, 'corrupt')).rejects.toThrow(message);
+    await expect(getRecord(bindings, 'corrupt', recordId)).rejects.toThrow(message);
+  });
+
+  it('needs the saved head to catch a replaced last record', async () => {
+    const bindings = createBindings();
+    const secondHead = await appendRecords(bindings, 'swap', 2);
+    const append = (payload: Record<string, unknown>) =>
+      writeRecord(bindings, { namespace: 'swap', chainHead: secondHead, event_type: 'e', actor: 'a', payload });
+    const { record, newChainHead: savedHead } = await append({ original: true });
+    bindings._r2._store.delete(`audit/swap/${record.record_id}.json`);
+    const { newChainHead: replacedHead } = await append({ original: false });
+
+    const valid = async (opts: Parameters<typeof verifyChain>[2]) =>
+      (await verifyChain(bindings, 'swap', opts)).valid;
+    expect(await valid({ expectedChainHead: savedHead })).toBe(false);
+    expect(await valid({ expectedRecordCount: 3 })).toBe(true);
+    expect(await valid({ expectedChainHead: replacedHead })).toBe(true);
   });
 
   it('catches a deleted last record on retry only when given an anchor', async () => {
