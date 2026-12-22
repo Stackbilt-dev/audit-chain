@@ -20,7 +20,7 @@ Content IDs and namespaces can use letters, digits, `_`, `.`, `:` and `-`. A nam
 
 ```ts
 const result = await validateEvidence({ content }, { policyVersion });
-const record = toAuditPayload(result, { contentId, namespace });
+const record = toAuditPayload(result, { contentId, namespace, contentHash: await sha256(content) });
 const audit = await env.AUDIT_CHAIN.get(env.AUDIT_CHAIN.idFromName(namespace)).append(record);
 ```
 
@@ -31,9 +31,11 @@ Each namespace has its own `AuditChain` Durable Object, which:
 - **saves the chain head outside R2.** `/verify` compares R2 with that saved head, so it notices last records that were deleted or replaced. A head read back from R2 can't show that.
 - **runs one operation at a time.** Two requests for the same content can't append to the same head and branch the chain.
 
-If an append fails partway, R2 can hold a record that the saved head doesn't include. The request fails, `/verify` reports the namespace as broken, and later appends fail too, so a retry can't branch the chain. Investigate, then remove the extra record from R2 to let appends continue. If the failed append left nothing in R2, the next one continues by itself.
+**After a failed append,** R2 can hold a record that the saved head doesn't include. `/verify` then reports the namespace as broken, and later appends fail so that a retry doesn't branch the chain. Investigate, then remove the extra record from R2, and its row from the `audit_index` table in D1 if there is one, to let appends continue. A bucket lock prevents that removal until it expires. If the failed append left nothing in R2, the next one continues by itself.
 
-A namespace written before this object existed has no saved head, so `/verify` reports it as broken.
+**A namespace that already has records but no saved head** is reported as broken, and appends to it fail. This example has no way to adopt an existing chain.
+
+**Other appends don't check the chain.** They link to the saved head, even if earlier records have been damaged since. Call `/verify` regularly to find that.
 
 ## Cloudflare bindings
 

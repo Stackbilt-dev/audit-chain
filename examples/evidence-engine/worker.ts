@@ -25,6 +25,11 @@ interface Env extends AuditBindings {
 /** Allowed in content IDs and namespaces. No "/", and short enough for an R2 key. */
 const ID_PATTERN = /^[\w.:-]{1,500}$/;
 
+async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 /** Decode a namespace from the URL, or return null if it isn't a valid one. */
 function parseNamespace(encoded: string): string | null {
   try {
@@ -48,20 +53,22 @@ export class AuditChain extends DurableObject<Env> {
     return result;
   }
 
-  private async head(): Promise<string> {
-    return (await this.ctx.storage.get<string>('head')) ?? GENESIS_HASH;
+  private savedHead() {
+    return this.ctx.storage.get<string>('head');
   }
 
   append(event: EvidenceAuditRecord) {
     return this.inTurn(async () => {
-      const chainHead = await this.head();
+      const savedHead = await this.savedHead();
+      const chainHead = savedHead ?? GENESIS_HASH;
 
-      // The last append didn't finish. Continue only if it left nothing in R2.
-      if (await this.ctx.storage.get('appending')) {
+      // With no saved head, or after an append that didn't finish, R2 may hold
+      // records this object doesn't know about. Continue only if it doesn't.
+      if (!savedHead || (await this.ctx.storage.get('appending'))) {
         const { valid, error } = await verifyChain(this.env, event.namespace, {
           expectedChainHead: chainHead,
         });
-        if (!valid) throw new Error(`Chain needs repair before it can continue: ${error}`);
+        if (!valid) throw new Error(`R2 doesn't match the saved chain head: ${error}`);
       }
 
       await this.ctx.storage.put('appending', true);
@@ -79,7 +86,9 @@ export class AuditChain extends DurableObject<Env> {
 
   verify(namespace: string) {
     return this.inTurn(async () =>
-      verifyChain(this.env, namespace, { expectedChainHead: await this.head() }),
+      verifyChain(this.env, namespace, {
+        expectedChainHead: (await this.savedHead()) ?? GENESIS_HASH,
+      }),
     );
   }
 }
@@ -116,7 +125,11 @@ export default {
       const result = await validateEvidence({ content }, { policyVersion });
 
       // 2. Build audit record (shape-compatible with writeRecord)
-      const record = toAuditPayload(result, { contentId, namespace });
+      const record = toAuditPayload(result, {
+        contentId,
+        namespace,
+        contentHash: await sha256(content),
+      });
 
       // 3. Append it. Without an audit record, no result is returned.
       let audit;
