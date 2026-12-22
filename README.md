@@ -1,6 +1,6 @@
 # audit-chain
 
-Tamper-evident audit trail for Cloudflare Workers in under 200 lines of core logic.
+Tamper-evident audit trail for Cloudflare Workers.
 
 SHA-256 hash chaining with R2 durable storage and D1 indexing. Zero production dependencies -- uses only the Web Crypto API and Cloudflare bindings.
 
@@ -134,7 +134,7 @@ Write a new audit record to R2 and index it in D1.
 
 Returns `{ record: AuditRecord, newChainHead: string }`.
 
-Throws if R2 or D1 writes fail. **If audit write fails, the audited action must not proceed.**
+Throws if the namespace contains an unpaired surrogate, such as half an emoji, or if R2 or D1 writes fail. **If audit write fails, the audited action must not proceed.**
 
 ### `verifyChain(bindings, namespace)`
 
@@ -155,15 +155,19 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
-Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. That includes a record with a field `writeRecord` doesn't store, or one stored under another record's key. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
+Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. That includes a record with a field `writeRecord` doesn't store, one stored under another record's key, and one whose JSON was reformatted, for example with added whitespace. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
+
+This checks the records themselves. It doesn't check the D1 index, or the custom metadata that `writeRecord` sets on each R2 object.
 
 ### `getRecord(bindings, namespace, recordId)`
 
-Retrieve a single record from R2 by namespace and record ID. Returns `AuditRecord | null`.
+Retrieve a single record from R2 by namespace and record ID. Returns `AuditRecord | null`; a record ID containing `/` always returns `null`. Throws if the object isn't a valid audit record.
+
+This doesn't check the record's hash, so an edited payload can be returned. Use `verifyChain()` to detect that.
 
 ### `getRecords(bindings, namespace)`
 
-Retrieve all records for a namespace from R2, sorted by timestamp ascending. Returns `AuditRecord[]`. Throws rather than return a partial list.
+Retrieve all records for a namespace from R2, sorted by timestamp ascending. Returns `AuditRecord[]`. Throws rather than return a partial list. Like `getRecord`, it doesn't check hashes.
 
 ### `queryIndex(db, opts)`
 
@@ -209,7 +213,7 @@ const result = await validateEvidence({ content }, { policyVersion: 'google_marc
 const record = toAuditPayload(result, {
   contentId,
   namespace: `tenant:${tenantId}:content:${contentId}`,
-  contentHash: sha256(content),
+  contentHash: await sha256(content), // your own SHA-256 helper
 });
 // loadChainHead and saveChainHead are yours to supply. See Chain Head Management.
 const chainHead = await loadChainHead(record.namespace);
@@ -287,7 +291,7 @@ If you lose the chain head, you can keep appending by using the hash of the most
 - **Tamper evidence is not retention.** Use an R2 bucket lock when stored records must be protected from overwrite or deletion.
 - **Append-only.** There is no update or delete operation.
 - **Fail loud.** If the audit write fails, the caller is expected to abort the audited operation.
-- **Namespace isolation.** Multiple independent chains can coexist in the same R2 bucket and D1 table.
+- **Namespace isolation.** Multiple independent chains can coexist in the same R2 bucket and D1 table. Reading `a` doesn't include `a/b`.
 - **Zero dependencies.** Only Web Crypto API and Cloudflare bindings.
 
 ## License

@@ -7,7 +7,7 @@ Demonstrates wiring `@stackbilt/evidence-core` and `@stackbilt/audit-chain` toge
 | Endpoint | Description |
 |---|---|
 | `POST /validate` | Validate content quality; write audit record |
-| `GET /chain/:namespace` | Retrieve full audit chain for a namespace |
+| `GET /chain/:namespace` | Retrieve full audit chain for a namespace, without verifying it |
 | `GET /verify/:namespace` | Verify the chain against its saved head: 200 valid, 409 broken, 500 could not be read |
 
 The routes have no authentication. Add your own before deploying.

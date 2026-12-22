@@ -47,6 +47,7 @@ export async function computeHash(
  *
  * Returns the complete record and the new chain head hash.
  *
+ * @throws if the namespace has an unpaired surrogate, which R2 keys can't hold.
  * @throws if R2 or D1 writes fail — the caller must handle this.
  *   If audit write fails, the audited action MUST NOT proceed.
  */
@@ -61,6 +62,10 @@ export async function writeRecord(
     metadata?: Record<string, unknown>;
   }
 ): Promise<{ record: AuditRecord; newChainHead: string }> {
+  if (/\p{Surrogate}/u.test(opts.namespace)) {
+    throw new Error('Audit namespace contains an unpaired surrogate, such as half an emoji');
+  }
+
   const recordId = crypto.randomUUID();
   const timestamp = new Date().toISOString();
   const prevHash = opts.chainHead || GENESIS_HASH;
@@ -99,7 +104,9 @@ export async function writeRecord(
 }
 
 /**
- * Retrieve a single record by ID from R2.
+ * Retrieve a single record by ID from R2. Doesn't check its hash.
+ *
+ * @throws if the stored object isn't a valid audit record.
  */
 export async function getRecord(
   bindings: AuditBindings,

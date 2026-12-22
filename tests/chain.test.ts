@@ -952,6 +952,55 @@ describe('R2 list pagination', () => {
     await expect(verifyChain(bindings, 'forged', { expectedChainHead: chainHead })).rejects.toThrow(message);
   });
 
+  it.each([
+    ['null to 1e999', '"limit":null', '"limit":1e999'],
+    ['0 to -0', '"used":0', '"used":-0'],
+    ['a duplicate field', '"payload":', '"payload":{"limit":5},"payload":'],
+    ['whitespace', '"payload":', '"payload": '],
+  ])('rejects altered text that hashes the same: %s', async (_name, from, to) => {
+    const bindings = createBindings();
+    const { record, newChainHead } = await writeRecord(bindings, {
+      namespace: 'altered',
+      chainHead: GENESIS_HASH,
+      event_type: 'e',
+      actor: 'a',
+      payload: { limit: null, used: 0 },
+    });
+    const key = `audit/altered/${record.record_id}.json`;
+    const text = bindings._r2._store.get(key)!;
+    expect(text).toContain(from);
+    bindings._r2._store.set(key, text.replace(from, to));
+
+    const message = `"${key}" is not a valid audit record: its text isn't in the form writeRecord stores`;
+    await expect(getRecord(bindings, 'altered', record.record_id)).rejects.toThrow(message);
+    await expect(verifyChain(bindings, 'altered', { expectedChainHead: newChainHead })).rejects.toThrow(message);
+  });
+
+  it('accepts its own records with unusual payload values', async () => {
+    const bindings = createBindings();
+    const unusual = {
+      10: 'a', 9: 'b', z: 1, a: 2, '': 'empty key', ['__proto__']: 'own key',
+      numbers: [-0, 0.1 + 0.2, 1e21, 1e-7, 5e-324, Number.MAX_VALUE, NaN, Infinity],
+      text: 'é e\u0301 😀 \ud83d \u2028 \u0000 "quoted" \\ </script>',
+      date: new Date(0), missing: undefined, list: [undefined, null], nested: { 2: {}, 1: [] },
+    };
+    const { record, newChainHead } = await writeRecord(bindings, {
+      namespace: 'own', chainHead: GENESIS_HASH, event_type: 'e', actor: 'a', payload: unusual, metadata: unusual,
+    });
+
+    expect(await getRecord(bindings, 'own', record.record_id)).not.toBeNull();
+    expect((await verifyChain(bindings, 'own', { expectedChainHead: newChainHead })).valid).toBe(true);
+  });
+
+  it('refuses to write to a namespace R2 cannot store exactly', async () => {
+    const bindings = createBindings();
+    await expect(appendRecords(bindings, '😀'.slice(0, 1), 1)).rejects.toThrow('unpaired surrogate');
+    expect(bindings._r2._store.size).toBe(0);
+    expect(bindings._d1._rows).toHaveLength(0);
+    await appendRecords(bindings, '😀', 1);
+    expect(await getRecords(bindings, '😀')).toHaveLength(1);
+  });
+
   it.each(['audit/other/ID.json', 'audit/moved/renamed.json'])('rejects a record moved to %s', async (target) => {
     const bindings = createBindings();
     const chainHead = await appendRecords(bindings, 'moved', 1);

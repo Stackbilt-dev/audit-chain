@@ -14,9 +14,12 @@ All notable changes to `@stackbilt/audit-chain` will be documented here.
 - `getRecord`, `getRecords` and `verifyChain` throw an error naming the R2 key when an object isn't a valid audit record (#9)
 - Reading a namespace no longer includes namespaces nested under it. `getRecords('a')` also returned the records of `a/b`, and `verifyChain('a')` reported an intact chain as broken (#13)
 - `getRecord`, `getRecords` and `verifyChain` throw if a record has a field `writeRecord` doesn't store, or is stored under the wrong key. The hash covers neither, so both used to pass as valid (#14)
+- `getRecord`, `getRecords` and `verifyChain` throw if a record's JSON text changes when it is parsed and written again. Changing a stored `null` to `1e999` used to verify as valid and read back as `Infinity` (#15)
 - README and the `evidence-engine` example: the audit snippets imported a `getChainHead` that doesn't exist and didn't await `validateEvidence`. The example now saves the chain head outside R2 (#12)
 
 ### Changed
+- `writeRecord` rejects a namespace containing an unpaired surrogate, such as half an emoji. R2 can't store it exactly, and an existing chain with such a name no longer verifies (#15)
+- Records whose stored JSON was reformatted by another tool, for example with added whitespace, are rejected (#15)
 - `verifyChain` rejects in some cases where it used to return a result: a listed record that can't be read, or one with missing or added fields or the wrong key. Callers that check only `result.valid` should also handle the rejection (#9, #14)
 - The README recommends a saved `expectedChainHead` on every `verifyChain` call, and explains why a count or a head read back from R2 is weaker (#9)
 
