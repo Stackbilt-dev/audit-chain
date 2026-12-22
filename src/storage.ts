@@ -50,9 +50,24 @@ export async function readFromR2(
   return parseRecord(key, await obj.text());
 }
 
+/** Every field `writeRecord` stores. All but `hash` are covered by the hash. */
+const RECORD_FIELDS = new Set([
+  'record_id',
+  'namespace',
+  'event_type',
+  'prev_hash',
+  'actor',
+  'timestamp',
+  'payload',
+  'metadata',
+  'hash',
+]);
+
 /**
  * Parse a stored record, naming its key on failure: it may have been tampered with.
- * Checks only the fields that ordering and chain verification rely on.
+ *
+ * Rejects what the hash can't show: fields it doesn't cover, and a record stored
+ * under a key other than its own.
  */
 function parseRecord(key: string, text: string): AuditRecord {
   let value: Partial<AuditRecord> | null;
@@ -61,11 +76,26 @@ function parseRecord(key: string, text: string): AuditRecord {
   } catch (cause) {
     throw new Error(`R2 object "${key}" is not a valid audit record`, { cause });
   }
-  const required = [value?.record_id, value?.timestamp, value?.hash, value?.prev_hash];
+  const required = [value?.record_id, value?.namespace, value?.timestamp, value?.hash, value?.prev_hash];
   if (!required.every((field) => typeof field === 'string')) {
     throw new Error(`R2 object "${key}" is not a valid audit record`);
   }
-  return value as AuditRecord;
+
+  const record = value as AuditRecord;
+  // writeRecord leaves out empty metadata, and the hash ignores it.
+  const unexpected = Object.keys(record).find(
+    (field) => !RECORD_FIELDS.has(field) || (field === 'metadata' && !record.metadata)
+  );
+  if (unexpected !== undefined) {
+    throw new Error(`R2 object "${key}" is not a valid audit record: unexpected field "${unexpected}"`);
+  }
+
+  // R2 treats equivalent Unicode keys as the same object.
+  const ownKey = r2Key(record.namespace, record.record_id);
+  if (ownKey.normalize('NFC') !== key.normalize('NFC')) {
+    throw new Error(`R2 object "${key}" is not a valid audit record: it belongs at "${ownKey}"`);
+  }
+  return record;
 }
 
 /**

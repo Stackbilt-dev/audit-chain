@@ -155,7 +155,7 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
-Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
+Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or an object isn't a valid audit record. That includes a record with a field `writeRecord` doesn't store, or one stored under another record's key. The chain is then unverified. For a missing or invalid record, the error names its R2 key. Investigate it even if a retry succeeds: it may be a sign of tampering, and R2 no longer lists a deleted record.
 
 ### `getRecord(bindings, namespace, recordId)`
 
