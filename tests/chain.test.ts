@@ -783,27 +783,79 @@ describe('round-trip integrity', () => {
 // R2 list pagination
 // ---------------------------------------------------------------------------
 
-describe('R2 list pagination', () => {
-  /** Append `count` records to a namespace, threading the chain head. */
-  async function appendRecords(
-    bindings: ReturnType<typeof createBindings>,
-    namespace: string,
-    count: number
-  ): Promise<string> {
-    let chainHead = GENESIS_HASH;
-    for (let i = 0; i < count; i++) {
-      const { newChainHead } = await writeRecord(bindings, {
-        namespace,
-        chainHead,
-        event_type: 'test.event',
-        actor: 'tester',
-        payload: { i },
-      });
-      chainHead = newChainHead;
-    }
-    return chainHead;
+/** Append `count` records to a namespace, threading the chain head. */
+async function appendRecords(
+  bindings: ReturnType<typeof createBindings>,
+  namespace: string,
+  count: number
+): Promise<string> {
+  let chainHead = GENESIS_HASH;
+  for (let i = 0; i < count; i++) {
+    const { newChainHead } = await writeRecord(bindings, {
+      namespace,
+      chainHead,
+      event_type: 'test.event',
+      actor: 'tester',
+      payload: { i },
+    });
+    chainHead = newChainHead;
   }
+  return chainHead;
+}
 
+describe('nested namespaces', () => {
+  it('keeps a namespace separate from those nested under it', async () => {
+    const bindings = createBindings(2); // small pages, so some hold only nested records
+    const head = await appendRecords(bindings, 'a', 3);
+    const nestedHead = await appendRecords(bindings, 'a/b', 5);
+
+    const records = await getRecords(bindings, 'a');
+    expect(records).toHaveLength(3);
+    expect(records.every((record) => record.namespace === 'a')).toBe(true);
+    expect(await verifyChain(bindings, 'a', { expectedChainHead: head })).toMatchObject({ valid: true, record_count: 3 });
+    expect(await verifyChain(bindings, 'a/b', { expectedChainHead: nestedHead })).toMatchObject({ valid: true, record_count: 5 });
+  });
+
+  it.each([
+    ['NFD', 'NFC'],
+    ['NFC', 'NFD'],
+  ])('finds an accented namespace written as %s and read as %s', async (written, read) => {
+    const bindings = createBindings();
+    const head = await appendRecords(bindings, 'ééé'.normalize(written), 3);
+    await appendRecords(bindings, 'ééé/b'.normalize(written), 2);
+
+    // Like R2: match on normalized keys, but list the encoding they were stored with.
+    bindings._r2.list = async ({ prefix }) => ({
+      objects: [...bindings._r2._store.keys()]
+        .filter((key) => key.normalize('NFC').startsWith(prefix.normalize('NFC')))
+        .map((key) => ({ key })),
+      truncated: false,
+    });
+
+    const result = await verifyChain(bindings, 'ééé'.normalize(read), { expectedChainHead: head });
+    expect(result).toMatchObject({ valid: true, record_count: 3 });
+  });
+
+  it('throws if R2 lists a key outside the namespace', async () => {
+    const bindings = createBindings();
+    await appendRecords(bindings, 'other', 1);
+    const { list } = bindings._r2;
+    bindings._r2.list = () => list({ prefix: 'audit/other/' });
+
+    await expect(getRecords(bindings, 'a')).rejects.toThrow('returned unrelated key');
+  });
+
+  it('does not read a nested record through its parent namespace', async () => {
+    const bindings = createBindings();
+    await appendRecords(bindings, 'a/b', 1);
+    const [record] = await getRecords(bindings, 'a/b');
+
+    expect(await getRecord(bindings, 'a', `b/${record.record_id}`)).toBeNull();
+    expect(await getRecord(bindings, 'a/b', record.record_id)).toEqual(record);
+  });
+});
+
+describe('R2 list pagination', () => {
   it('getRecords returns every record across multiple pages', async () => {
     const bindings = createBindings(3);
     await appendRecords(bindings, 'paged', 7);
