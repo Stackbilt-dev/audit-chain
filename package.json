@@ -27,8 +27,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run --dir tests",
+    "test:watch": "vitest --dir tests"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250320.0",

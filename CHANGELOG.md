@@ -2,6 +2,11 @@
 
 All notable changes to `@stackbilt/audit-chain` will be documented here.
 
+## [Unreleased]
+
+### Added
+- `examples/sealed-edge-loop/`: an AI task endpoint that validates, evaluates and audits its output before returning it
+
 ## [0.1.3] — 2026-08-23
 
 ### Added

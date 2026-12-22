@@ -240,6 +240,7 @@ No direct dependency between the packages — consumers wire them at the applica
 |---|---|
 | [`examples/evidence-engine/`](examples/evidence-engine/) | Cloudflare Worker wiring audit-chain with `@stackbilt/evidence-core` for provable content governance |
 | [`examples/evaluation-receipt/`](examples/evaluation-receipt/) | Verify an `@stackbilt/evals` EvaluationReceipt and seal its public-safe aggregate in a one-record audit namespace |
+| [`examples/sealed-edge-loop/`](examples/sealed-edge-loop/) | AI task endpoint that validates, evaluates and audits its output before returning it |
 
 ## D1 Schema
 
