@@ -57,6 +57,8 @@ export async function readFromR2(
  * `truncated`/`cursor`. This walks every page: a single unpaginated call
  * silently drops each record past the first page, leaving `verifyChain()`
  * to run against a partial chain.
+ *
+ * @throws if a page is truncated but has no cursor.
  */
 export async function listByNamespace(
   bucket: R2Bucket,
@@ -70,6 +72,12 @@ export async function listByNamespace(
   do {
     const listed = await bucket.list(cursor ? { prefix, cursor } : { prefix });
 
+    // Without a cursor the remaining records are unreachable. Stopping here
+    // would return a partial read that looks complete.
+    if (listed.truncated && !listed.cursor) {
+      throw new Error(`R2 list() for "${prefix}" was truncated but returned no cursor`);
+    }
+
     for (const object of listed.objects) {
       const obj = await bucket.get(object.key);
       if (obj) {
@@ -78,7 +86,6 @@ export async function listByNamespace(
       }
     }
 
-    // A truncated page without a cursor would loop forever; treat it as the end.
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor);
 
