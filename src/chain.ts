@@ -111,6 +111,8 @@ export async function getRecord(
 
 /**
  * Retrieve all records for a namespace from R2, sorted by timestamp.
+ *
+ * @throws if any record can't be read, rather than return a partial list.
  */
 export async function getRecords(
   bindings: AuditBindings,
@@ -125,6 +127,11 @@ export async function getRecords(
  * Recomputes each hash from its prev_hash + serialized record data,
  * then verifies that the records form one connected, unbranched path
  * from GENESIS_HASH to the terminal chain head.
+ *
+ * Pass an `expectedChainHead` that was saved when the last record was written.
+ * Without it, a chain whose last records were deleted or replaced can be valid.
+ *
+ * @throws if any record can't be read. Investigate even if a retry succeeds.
  */
 export async function verifyChain(
   bindings: AuditBindings,

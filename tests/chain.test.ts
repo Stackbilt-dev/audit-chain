@@ -837,6 +837,96 @@ describe('R2 list pagination', () => {
     await expect(verifyChain(bindings, 'paged')).rejects.toThrow('returned no cursor');
   });
 
+  it('throws on a later page before fetching its records', async () => {
+    const bindings = createBindings(3);
+    await appendRecords(bindings, 'paged', 7);
+    const { list, get } = bindings._r2;
+    let gets = 0;
+    bindings._r2.get = async (key) => {
+      gets++;
+      return get(key);
+    };
+    bindings._r2.list = async (options) => {
+      const page = await list(options);
+      return options.cursor ? { ...page, cursor: undefined } : page;
+    };
+
+    await expect(getRecords(bindings, 'paged')).rejects.toThrow('returned no cursor');
+    expect(gets).toBe(3);
+  });
+
+  it.each([[['3']], [['3', '6']]])('throws when cursors %j repeat', async (cursors) => {
+    const bindings = createBindings(3);
+    await appendRecords(bindings, 'paged', 7);
+    const { list } = bindings._r2;
+    let lists = 0;
+    bindings._r2.list = async (options) => {
+      if (lists > 5) throw new Error('still looping');
+      const cursor = cursors[lists++ % cursors.length];
+      return { ...(await list(options)), truncated: true, cursor };
+    };
+
+    await expect(getRecords(bindings, 'paged')).rejects.toThrow('same cursor twice');
+  });
+
+  it.each(['{"record_id":', 'null', '5', '[]', '{}'])('names the record when its body is %s', async (body) => {
+    const bindings = createBindings();
+    await appendRecords(bindings, 'corrupt', 3);
+    const key = [...bindings._r2._store.keys()][1];
+    const recordId = key.split('/')[2].replace('.json', '');
+    bindings._r2._store.set(key, body);
+
+    const message = `"${key}" is not a valid audit record`;
+    await expect(verifyChain(bindings, 'corrupt')).rejects.toThrow(message);
+    await expect(getRecord(bindings, 'corrupt', recordId)).rejects.toThrow(message);
+  });
+
+  it('needs the saved head to catch a replaced last record', async () => {
+    const bindings = createBindings();
+    const secondHead = await appendRecords(bindings, 'swap', 2);
+    const append = (payload: Record<string, unknown>) =>
+      writeRecord(bindings, { namespace: 'swap', chainHead: secondHead, event_type: 'e', actor: 'a', payload });
+    const { record, newChainHead: savedHead } = await append({ original: true });
+    bindings._r2._store.delete(`audit/swap/${record.record_id}.json`);
+    const { newChainHead: replacedHead } = await append({ original: false });
+
+    const valid = async (opts: Parameters<typeof verifyChain>[2]) =>
+      (await verifyChain(bindings, 'swap', opts)).valid;
+    expect(await valid({ expectedChainHead: savedHead })).toBe(false);
+    expect(await valid({ expectedRecordCount: 3 })).toBe(true);
+    expect(await valid({ expectedChainHead: replacedHead })).toBe(true);
+  });
+
+  it('catches a deleted last record on retry only when given an anchor', async () => {
+    const bindings = createBindings();
+    const chainHead = await appendRecords(bindings, 'gone', 3);
+    const last = (await getRecords(bindings, 'gone')).find((record) => record.hash === chainHead)!;
+    const { list } = bindings._r2;
+    let deleted = false;
+    bindings._r2.list = async (options) => {
+      const page = await list(options);
+      if (!deleted) bindings._r2._store.delete(`audit/gone/${last.record_id}.json`);
+      deleted = true;
+      return page;
+    };
+
+    await expect(verifyChain(bindings, 'gone')).rejects.toThrow('could not be read');
+    expect((await verifyChain(bindings, 'gone')).valid).toBe(true);
+    expect((await verifyChain(bindings, 'gone', { expectedChainHead: chainHead })).valid).toBe(false);
+    expect((await verifyChain(bindings, 'gone', { expectedRecordCount: 3 })).valid).toBe(false);
+  });
+
+  it('throws when a listed record cannot be read', async () => {
+    const bindings = createBindings();
+    const chainHead = await appendRecords(bindings, 'gone', 3);
+    const last = (await getRecords(bindings, 'gone')).find((record) => record.hash === chainHead)!;
+    const { get } = bindings._r2;
+    bindings._r2.get = async (key) => (key.includes(last.record_id) ? null : get(key));
+
+    await expect(getRecords(bindings, 'gone')).rejects.toThrow('could not be read');
+    await expect(verifyChain(bindings, 'gone')).rejects.toThrow('could not be read');
+  });
+
   it('does not truncate a chain at the R2 1000-key list cap', async () => {
     // Regression: a single unpaginated list() returned only the first 1000
     // keys, so the 1001st record vanished and verification ran against a

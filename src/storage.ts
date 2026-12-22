@@ -44,10 +44,28 @@ export async function readFromR2(
   namespace: string,
   recordId: string
 ): Promise<AuditRecord | null> {
-  const obj = await bucket.get(r2Key(namespace, recordId));
+  const key = r2Key(namespace, recordId);
+  const obj = await bucket.get(key);
   if (!obj) return null;
-  const text = await obj.text();
-  return JSON.parse(text) as AuditRecord;
+  return parseRecord(key, await obj.text());
+}
+
+/**
+ * Parse a stored record, naming its key on failure: it may have been tampered with.
+ * Checks only the fields that ordering and chain verification rely on.
+ */
+function parseRecord(key: string, text: string): AuditRecord {
+  let value: Partial<AuditRecord> | null;
+  try {
+    value = JSON.parse(text);
+  } catch (cause) {
+    throw new Error(`R2 object "${key}" is not a valid audit record`, { cause });
+  }
+  const required = [value?.record_id, value?.timestamp, value?.hash, value?.prev_hash];
+  if (!required.every((field) => typeof field === 'string')) {
+    throw new Error(`R2 object "${key}" is not a valid audit record`);
+  }
+  return value as AuditRecord;
 }
 
 /**
@@ -58,7 +76,7 @@ export async function readFromR2(
  * silently drops each record past the first page, leaving `verifyChain()`
  * to run against a partial chain.
  *
- * @throws if a page is truncated but has no cursor.
+ * @throws if a listed record is missing or not a valid audit record, or if paging can't continue.
  */
 export async function listByNamespace(
   bucket: R2Bucket,
@@ -67,6 +85,7 @@ export async function listByNamespace(
   const prefix = `audit/${namespace}/`;
 
   const records: AuditRecord[] = [];
+  const seenCursors = new Set<string>();
   let cursor: string | undefined;
 
   do {
@@ -77,16 +96,21 @@ export async function listByNamespace(
     if (listed.truncated && !listed.cursor) {
       throw new Error(`R2 list() for "${prefix}" was truncated but returned no cursor`);
     }
+    cursor = listed.truncated ? listed.cursor : undefined;
+    if (cursor) {
+      if (seenCursors.has(cursor)) {
+        throw new Error(`R2 list() for "${prefix}" returned the same cursor twice`);
+      }
+      seenCursors.add(cursor);
+    }
 
     for (const object of listed.objects) {
       const obj = await bucket.get(object.key);
-      if (obj) {
-        const text = await obj.text();
-        records.push(JSON.parse(text) as AuditRecord);
+      if (!obj) {
+        throw new Error(`R2 listed "${object.key}" but it could not be read`);
       }
+      records.push(parseRecord(object.key, await obj.text()));
     }
-
-    cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor);
 
   records.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
