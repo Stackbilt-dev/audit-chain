@@ -203,16 +203,18 @@ Evidence Engine does not just score content — it creates a verifiable trail of
 ```typescript
 import { validateEvidence } from '@stackbilt/evidence-core';
 import { toAuditPayload } from '@stackbilt/evidence-core/audit';
-import { writeRecord, getChainHead } from '@stackbilt/audit-chain';
+import { writeRecord } from '@stackbilt/audit-chain';
 
-const result = validateEvidence(content, { policyVersion: 'google_march_2024_core' });
+const result = await validateEvidence({ content }, { policyVersion: 'google_march_2024_core' });
 const record = toAuditPayload(result, {
   contentId,
   namespace: `tenant:${tenantId}:content:${contentId}`,
   contentHash: sha256(content),
 });
-const chainHead = await getChainHead(bindings, record.namespace);
-await writeRecord(bindings, { ...record, chainHead });
+// loadChainHead and saveChainHead are yours to supply. See Chain Head Management.
+const chainHead = await loadChainHead(record.namespace);
+const { newChainHead } = await writeRecord(bindings, { ...record, chainHead });
+await saveChainHead(record.namespace, newChainHead);
 ```
 
 #### Canonical Event Types
