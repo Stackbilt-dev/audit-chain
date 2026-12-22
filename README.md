@@ -153,7 +153,10 @@ Returns `VerificationResult`:
 - `broken_at?: string` -- the record_id where the break was detected
 - `error?: string` -- human-readable failure description
 
-Throws if the chain can't be read in full, for example if an R2 read fails or a listed record is gone. That is not a verdict on the chain: retry, and investigate if it keeps throwing.
+Throws if the chain can't be read in full: an R2 call fails, a listed record is gone, or a record isn't valid JSON. The chain is then unverified, not valid.
+
+- **Always pass `expectedChainHead` or `expectedRecordCount` when you retry.** If the last record was deleted, R2 no longer lists it, so a retry without them reports the shortened chain as valid.
+- **Investigate a missing or invalid record even if the retry succeeds.** The error names its R2 key, and it may be a sign of tampering.
 
 ### `getRecord(bindings, namespace, recordId)`
 
