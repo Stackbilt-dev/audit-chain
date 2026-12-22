@@ -12,6 +12,8 @@ Demonstrates wiring `@stackbilt/evidence-core` and `@stackbilt/audit-chain` toge
 
 The routes have no authentication. Add your own before deploying.
 
+Content IDs and namespaces can use letters, digits, `_`, `.`, `:` and `-`. A namespace with no records verifies as valid with a `record_count` of 0, so check the count if you expect records.
+
 ## Integration pattern
 
 `evidence-core` and `audit-chain` have no dependency on each other. The adapter in `@stackbilt/evidence-core/audit` produces an `EvidenceAuditRecord` that is shape-compatible with `writeRecord()`:
@@ -29,7 +31,9 @@ Each namespace has its own `AuditChain` Durable Object, which:
 - **saves the chain head outside R2.** `/verify` compares R2 with that saved head, so it notices last records that were deleted or replaced. A head read back from R2 can't show that.
 - **runs one operation at a time.** Two requests for the same content can't append to the same head and branch the chain.
 
-If an append fails partway, R2 can hold a record that the saved head doesn't include. The request fails, and `/verify` reports the namespace as broken until someone looks into it. The same happens to a namespace written before this object existed, because it has no saved head.
+If an append fails partway, R2 can hold a record that the saved head doesn't include. The request fails, `/verify` reports the namespace as broken, and later appends fail too, so a retry can't branch the chain. Investigate, then remove the extra record from R2 to let appends continue. If the failed append left nothing in R2, the next one continues by itself.
+
+A namespace written before this object existed has no saved head, so `/verify` reports it as broken.
 
 ## Cloudflare bindings
 
@@ -84,3 +88,5 @@ Consumer workflows emit the remaining events (`evidence.validation.started`, `ev
 ```bash
 npm install @stackbilt/audit-chain @stackbilt/evidence-core
 ```
+
+Use `audit-chain` 0.1.4 or later: earlier versions read only the first 1,000 records of a chain.
