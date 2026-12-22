@@ -69,8 +69,8 @@ const RECORD_FIELDS = new Set([
 /**
  * Parse a stored record, naming its key on failure: it may have been tampered with.
  *
- * Rejects what the hash can't show: fields it doesn't cover, and a record stored
- * under a key other than its own.
+ * Rejects what the hash can't show: text that isn't what `writeRecord` stores,
+ * fields the hash doesn't cover, and a record stored under a key other than its own.
  */
 function parseRecord(key: string, text: string): AuditRecord {
   let value: Partial<AuditRecord> | null;
@@ -82,6 +82,12 @@ function parseRecord(key: string, text: string): AuditRecord {
   const required = [value?.record_id, value?.namespace, value?.timestamp, value?.hash, value?.prev_hash];
   if (!required.every((field) => typeof field === 'string')) {
     throw new Error(`R2 object "${key}" is not a valid audit record`);
+  }
+
+  // The hash is checked on parsed values, and different text can parse to the same
+  // ones: 1e999 becomes Infinity, which is hashed as null.
+  if (JSON.stringify(value) !== text) {
+    throw new Error(`R2 object "${key}" is not a valid audit record: its text was altered`);
   }
 
   const record = value as AuditRecord;
