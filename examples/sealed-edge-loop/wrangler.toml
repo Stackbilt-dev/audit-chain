@@ -1,0 +1,14 @@
+name = "sealed-edge-loop"
+main = "worker.ts"
+compatibility_date = "2026-06-01"
+# @stackbilt/evals imports crypto, fs and readline from Node.
+compatibility_flags = ["nodejs_compat"]
+
+[[r2_buckets]]
+binding = "AUDIT_BUCKET"
+bucket_name = "your-audit-bucket"
+
+[[d1_databases]]
+binding = "AUDIT_DB"
+database_name = "your-audit-db"
+database_id = "00000000-0000-0000-0000-000000000000"
