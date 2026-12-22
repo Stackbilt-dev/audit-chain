@@ -816,6 +816,35 @@ describe('nested namespaces', () => {
     expect(await verifyChain(bindings, 'a/b', { expectedChainHead: nestedHead })).toMatchObject({ valid: true, record_count: 5 });
   });
 
+  it.each([
+    ['NFD', 'NFC'],
+    ['NFC', 'NFD'],
+  ])('finds an accented namespace written as %s and read as %s', async (written, read) => {
+    const bindings = createBindings();
+    const head = await appendRecords(bindings, 'ééé'.normalize(written), 3);
+    await appendRecords(bindings, 'ééé/b'.normalize(written), 2);
+
+    // Like R2: match on normalized keys, but list the encoding they were stored with.
+    bindings._r2.list = async ({ prefix }) => ({
+      objects: [...bindings._r2._store.keys()]
+        .filter((key) => key.normalize('NFC').startsWith(prefix.normalize('NFC')))
+        .map((key) => ({ key })),
+      truncated: false,
+    });
+
+    const result = await verifyChain(bindings, 'ééé'.normalize(read), { expectedChainHead: head });
+    expect(result).toMatchObject({ valid: true, record_count: 3 });
+  });
+
+  it('throws if R2 lists a key outside the namespace', async () => {
+    const bindings = createBindings();
+    await appendRecords(bindings, 'other', 1);
+    const { list } = bindings._r2;
+    bindings._r2.list = () => list({ prefix: 'audit/other/' });
+
+    await expect(getRecords(bindings, 'a')).rejects.toThrow('returned unrelated key');
+  });
+
   it('does not read a nested record through its parent namespace', async () => {
     const bindings = createBindings();
     await appendRecords(bindings, 'a/b', 1);

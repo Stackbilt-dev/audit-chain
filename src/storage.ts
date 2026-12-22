@@ -86,6 +86,7 @@ export async function listByNamespace(
   namespace: string
 ): Promise<AuditRecord[]> {
   const prefix = `audit/${namespace}/`;
+  const wanted = namespace.normalize('NFC');
 
   const records: AuditRecord[] = [];
   const seenCursors = new Set<string>();
@@ -108,8 +109,14 @@ export async function listByNamespace(
     }
 
     for (const object of listed.objects) {
-      // The prefix for "a" also matches keys in namespace "a/b".
-      if (object.key.includes('/', prefix.length)) continue;
+      // The prefix for "a" also matches keys in namespace "a/b". R2 treats
+      // equivalent Unicode keys as the same object but lists the encoding it
+      // was given, so compare normalized names.
+      const found = object.key.slice('audit/'.length, object.key.lastIndexOf('/')).normalize('NFC');
+      if (found.startsWith(`${wanted}/`)) continue;
+      if (found !== wanted) {
+        throw new Error(`R2 list() for "${prefix}" returned unrelated key "${object.key}"`);
+      }
 
       const obj = await bucket.get(object.key);
       if (!obj) {
