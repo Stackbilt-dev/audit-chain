@@ -12,6 +12,7 @@ All notable changes to `@stackbilt/audit-chain` will be documented here.
 - `getRecords` and `verifyChain` throw if a listed record can't be read. It used to be skipped, so a chain missing its last record could verify as valid (#9)
 - `getRecords` and `verifyChain` throw if R2 repeats a cursor, instead of looping forever (#9)
 - `getRecord`, `getRecords` and `verifyChain` throw an error naming the R2 key when an object isn't a valid audit record (#9)
+- Reading a namespace no longer includes namespaces nested under it. `getRecords('a')` also returned the records of `a/b`, and `verifyChain('a')` reported an intact chain as broken (#13)
 
 ### Changed
 - `verifyChain` rejects in some cases where it used to return a result: a listed record that can't be read, or one with missing fields. Callers that check only `result.valid` should also handle the rejection (#9)
